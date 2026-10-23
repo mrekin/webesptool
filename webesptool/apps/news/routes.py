@@ -12,6 +12,7 @@ from .database import (
     delete_news,
     SUPPORTED_LANGUAGES
 )
+from . import ai_service
 
 router = APIRouter()
 
@@ -282,6 +283,53 @@ async def pin_news(request: Request, news_id: int, is_pinned: bool = True):
     return result
 
 
+# Admin AI generation endpoint (no auth, restricted by network — inherits the
+# /api/admin/… class). Receives the base prompt from the frontend and runs the
+# whole retry cycle (call + validate + feedback append) server-side, so the
+# browser makes a single request. Returns {ok, news} or {ok, error}, HTTP 200.
+@router.post("/api/admin/news/ai/generate")
+async def api_ai_generate(request: Request, payload: dict):
+    """Call the configured AI service and validate the news response.
+
+    Args:
+        payload: {"prompt": str} — the base prompt built on the frontend;
+            retry feedback is appended server-side between attempts.
+
+    Returns:
+        {"ok": true, "news": <validated news>} on success, or
+        {"ok": false, "error": "<human-readable>"} when all attempts failed.
+    """
+    try:
+        cfg = get_cfg(request)
+        news_config = cfg.get('news', {})
+
+        # Guard: the service URL must be configured (frontend skips the call when
+        # aiConfigured is false, but keep the server-side check too).
+        if not news_config.get('ai_service_url'):
+            return {"ok": False, "error": "AI service is not configured"}
+
+        prompt = payload.get('prompt', '')
+
+        max_title_length = news_config.get('max_title_length', 30)
+        max_body_length = news_config.get('max_body_length', 350)
+        ok, news, error = await ai_service.generate_news_with_retries(
+            prompt,
+            news_config,
+            {'max_title_length': max_title_length, 'max_body_length': max_body_length},
+        )
+        if not ok:
+            get_log(request).warning(
+                "[AI /api/admin/news/ai/generate] all attempts failed: %s", error
+            )
+            return {"ok": False, "error": error}
+
+        get_log(request).info("[AI /api/admin/news/ai/generate] news generated")
+        return {"ok": True, "news": news}
+    except Exception as e:
+        get_log(request).error(f"Failed to generate news via AI: {e}")
+        return {"ok": False, "error": str(e)}
+
+
 # Admin UI routes (Jinja2 + static assets)
 @router.get("/admin/news", response_class=HTMLResponse)
 async def admin_news_list(request: Request, news_id: Optional[int] = None):
@@ -314,6 +362,7 @@ async def admin_news_list(request: Request, news_id: Optional[int] = None):
         "maxBodyLength": max_body_length,
         "aiPromptTemplate": ai_prompt_template,
         "aiPromptMaxLength": ai_prompt_max_length,
+        "aiConfigured": bool(news_config.get('ai_service_url')),
         "selectedId": selected_id,
     }
 

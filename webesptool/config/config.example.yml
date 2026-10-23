@@ -12,6 +12,7 @@ base:
       desc: "Meshtastic meshcore firmware"
       src: "meshcore"
       type: meshcore
+
   ipInfo:
     url: "http://192.168.1.115:3080/ip"
     timeout: 0.2
@@ -34,12 +35,17 @@ base:
   news:
     max_items_on_main: 5
     archive_page_size: 50
-    max_title_length: 60
+    max_title_length: 30
     max_body_length: 350
     max_pinned_news: 2   # Max simultaneously pinned news; the oldest is auto-unpinned beyond this
     db_path: "db/news.db"
     ai_prompt_template: "Add missing translations for languages {supported_langs}, keeping JSON structure and not changing other parameters. Provide brief answer as resulting json. Json to translate: {news_json}. Limit title by {max_title_length} and body by {max_body_length}"
     ai_prompt_max_length: 10000
+    ai_service_url: "https://api.openai.com/v1/chat/completions"  # full chat-completions endpoint URL
+    ai_service_token: "sk-EXAMPLE-DO-NOT-USE"   # placeholder, NEVER a real secret in the committed example
+    ai_service_model: "gpt-4o-mini"
+    ai_reasoning: false   # optional, passed to the service as-is
+    ai_temperature: 0.7   # optional
     languages:
       - code: "en"
         name: "English"

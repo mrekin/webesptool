@@ -727,13 +727,16 @@ function truncateNewsForPrompt(news, maxLength) {
     return copy;
 }
 
-async function generateAIPrompt() {
+// Build the AI prompt from the current form/JSON-editor source. Returns the
+// prompt string, or null when the template is not configured (or the JSON
+// editor holds invalid JSON). Retry feedback is appended server-side.
+function buildPrompt() {
     const template = BOOTSTRAP.aiPromptTemplate;
     const maxLength = BOOTSTRAP.aiPromptMaxLength;
 
     if (!template || template.trim() === '') {
         showAlert('AI prompt template is not configured in config.yml. Please add news.ai_prompt_template parameter.', 'danger');
-        return;
+        return null;
     }
 
     let news;
@@ -742,7 +745,7 @@ async function generateAIPrompt() {
             news = JSON.parse(document.getElementById('json-editor').value);
         } catch (e) {
             showAlert('Invalid JSON: ' + e.message, 'danger');
-            return;
+            return null;
         }
     } else {
         news = collectFormData();
@@ -752,11 +755,26 @@ async function generateAIPrompt() {
     const truncatedNews = truncateNewsForPrompt(news, maxLength);
     const newsJson = JSON.stringify(truncatedNews, null, 2);
 
-    const prompt = template
+    return template
         .replace('{supported_langs}', langCodes)
         .replace('{news_json}', newsJson)
         .replace('{max_title_length}', BOOTSTRAP.maxTitleLength)
         .replace('{max_body_length}', BOOTSTRAP.maxBodyLength);
+}
+
+// Button handler: branch on whether the AI service is configured.
+async function generateAIPrompt() {
+    // AI service configured: run the generate flow (single request; the retry
+    // cycle lives on the backend).
+    if (BOOTSTRAP.aiConfigured) {
+        runAIGenerate();
+        return;
+    }
+
+    // No AI service: legacy behavior — copy the prompt to the clipboard and
+    // switch to JSON mode (exactly as before).
+    const prompt = buildPrompt();
+    if (!prompt) return;
 
     const copied = await copyTextToClipboard(prompt);
     if (copied) {
@@ -768,6 +786,85 @@ async function generateAIPrompt() {
     // Existing behavior: switch to JSON mode after generating the prompt
     if (!isJsonMode) {
         setJsonMode(true);
+    }
+}
+
+// Generate news via the configured AI service: one request, the backend runs
+// the up-to-3-attempts retry cycle with validation feedback internally.
+// Falls back to the legacy copy-to-clipboard behavior when the backend
+// reports a failure. The applied answer is NOT saved and does NOT switch to
+// JSON mode; it is an unsaved change the user must save.
+async function runAIGenerate() {
+    updateButtonState('loading');
+
+    const prompt = buildPrompt();
+    let resp = null;
+    if (prompt) {
+        try {
+            const response = await fetch('/api/admin/news/ai/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ prompt: prompt })
+            });
+            if (!response.ok) {
+                let detail = 'HTTP ' + response.status;
+                try {
+                    const error = await response.json();
+                    if (error && error.error) detail = error.error;
+                } catch (ignored) { /* non-JSON error body */ }
+                resp = { ok: false, error: detail };
+            } else {
+                resp = await response.json();
+            }
+        } catch (e) {
+            resp = { ok: false, error: 'Network error: ' + e.message };
+        }
+    }
+
+    if (resp && resp.ok === true) {
+        applyNewsToForm(resp.news);
+        schedulePreviewNow(); // applyNewsToForm fills the fields but never refreshes the preview
+        showAlert('AI answer applied', 'success');
+    } else {
+        // Failure: fall back to the legacy copy-to-clipboard behavior and
+        // notify the user.
+        if (prompt) {
+            const copied = await copyTextToClipboard(prompt);
+            if (copied) {
+                showAlert('Prompt copied to clipboard', 'success');
+            } else {
+                showAlert('Could not copy the prompt to clipboard', 'danger');
+            }
+        }
+
+        // Existing behavior: switch to JSON mode after generating the prompt
+        if (!isJsonMode) {
+            setJsonMode(true);
+        }
+
+        showAlert('AI service did not respond', 'warning');
+    }
+
+    updateButtonState('idle');
+}
+
+// Toggle the AI prompt button's loading state: show a disabled loading label
+// while a request is in flight, restore the original label on idle. Mirrors
+// updateToolbarButtons for the disabled-state derivation.
+function updateButtonState(state) {
+    const btn = document.getElementById('btn-ai-prompt');
+    if (!btn) return;
+
+    if (state === 'loading') {
+        btn.dataset.label = btn.textContent;
+        btn.textContent = '⏳ AI…';
+        btn.disabled = true;
+    } else {
+        if (btn.dataset.label != null) {
+            btn.textContent = btn.dataset.label;
+            delete btn.dataset.label;
+        }
+        updateToolbarButtons();
     }
 }
 
