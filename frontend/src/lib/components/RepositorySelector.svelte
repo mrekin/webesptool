@@ -81,11 +81,14 @@
         deviceActions.setSource(source);
     }
 
-    // Badge shows the base version only (variant-a4 mockups): v1.12.0.e738a74
-    // .room-server → v1.12.0, v2.7.15.80e676a59.daily → v2.7.15, v1.18.0b2 stays
-    // v1.18.0b2. Unknown formats fall through untouched.
+    // Badge shows the FULL base version, preserving release-candidate suffixes
+    // (e.g. v0.2.0-rc11) while still dropping the build hash (v1.12.0.e738a74
+    // -> v1.12.0) and device-role suffixes. The SAME function feeds the "new
+    // version" highlight (T-153): mixed rc cases now compare as strictly-newer
+    // by design (owner decision 2026-10-23, PRD scenario 4). Unknown formats
+    // fall through untouched.
     function formatVersion(version: string): string {
-        const m = version.match(/^[vV]?\d+(?:\.\d+){1,2}[a-zA-Z0-9]*/);
+        const m = version.match(/^[vV]?\d+(?:\.\d+){1,2}(-rc\d+)?[a-zA-Z0-9]*/);
         return m ? m[0] : version;
     }
 
