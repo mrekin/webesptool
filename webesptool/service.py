@@ -34,6 +34,9 @@ from apps.news.routes import router as news_router
 # Stats module
 from apps.stats.routes import router as stats_router
 
+# Pinouts module
+from apps.pinouts.routes import router as pinouts_router
+
 # Version cache module (repo latest versions for /api/srcs badges)
 from apps.version_cache import storage as version_cache
 
@@ -950,6 +953,8 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(news_router, tags=["news"])
 # Include stats router
 app.include_router(stats_router, tags=["stats"])
+# Include pinouts router
+app.include_router(pinouts_router, tags=["pinouts"])
 
 templates = Jinja2Templates(directory="templates")
 

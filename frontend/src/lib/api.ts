@@ -11,7 +11,8 @@ import type {
     UpdateMode,
     NewsResponse,
     StatsResponse,
-    GeocodeResponse
+    GeocodeResponse,
+    PinoutApiResponse
 } from './types.ts';
 
 class APIService {
@@ -229,6 +230,18 @@ class APIService {
         });
 
         return this.request<InfoBlockResponse>(`/infoblock?${params}`);
+    }
+
+    // Get pinout variants for a device (buildName) from the backend pinouts
+    // catalog API. Empty variants = fallback signal (frontend uses the
+    // inlined static catalog).
+    async getPinoutVariants(buildName: string, source: string): Promise<PinoutApiResponse> {
+        const params = new URLSearchParams({
+            t: buildName,
+            src: source
+        });
+
+        return this.request<PinoutApiResponse>(`/pinouts?${params}`);
     }
 
     // Get firmware manifest for ESP Web Tools

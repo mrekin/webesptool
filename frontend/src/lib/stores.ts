@@ -18,6 +18,7 @@ import type {
     SelectionState,
     Device,
     PinoutCatalogFile,
+    PinoutApiResponse,
     TerminalMode,
     NewsFeedState
 } from './types.js';
@@ -1065,15 +1066,47 @@ interface PinoutState {
     data: PinoutCatalogFile[] | null;
     isLoading: boolean;
     error: string | null;
+    // API data (T-254): filtered variants for the device loaded from
+    // GET /api/pinouts. `data` stays as the inlined fallback catalog.
+    apiVariants: PinoutApiResponse['variants'] | null;
+    apiBuilds: PinoutApiResponse['builds'];
+    apiLoaded: boolean;
+    apiFailed: boolean;
 }
 
 const initialPinoutState: PinoutState = {
     data: null,
     isLoading: false,
-    error: null
+    error: null,
+    apiVariants: null,
+    apiBuilds: [],
+    apiLoaded: false,
+    apiFailed: false
 };
 
 export const pinoutStore = writable<PinoutState>(initialPinoutState);
+
+// Reset API pinout data when the device changes (T-254): the modal reloads
+// the API data when it opens, so stale data must not linger between devices.
+// Also bumps the request id to invalidate an in-flight loadApiVariants call.
+deviceSelection.subscribe(() => {
+    pinoutApiRequestId++;
+    pinoutStore.update((state) => {
+        if (state.apiVariants || state.apiBuilds.length || state.apiLoaded || state.apiFailed) {
+            return {
+                ...state,
+                apiVariants: null,
+                apiBuilds: [],
+                apiLoaded: false,
+                apiFailed: false
+            };
+        }
+        return state;
+    });
+});
+
+// Race guard: only the latest loadApiVariants request writes to the store
+let pinoutApiRequestId = 0;
 
 // Actions для pinout store
 export const pinoutActions = {
@@ -1082,12 +1115,66 @@ export const pinoutActions = {
 
         try {
             const data = await loadPinoutData();
-            pinoutStore.set({ data, isLoading: false, error: null });
+            // Preserve the API pinout fields (T-254): the inline catalog load
+            // must not wipe apiVariants/apiBuilds state.
+            pinoutStore.update((state) => ({ ...state, data, isLoading: false, error: null }));
         } catch (error) {
             pinoutStore.update((state) => ({
                 ...state,
                 isLoading: false,
                 error: error instanceof Error ? error.message : 'Failed to load pinout data'
+            }));
+        }
+    },
+
+    // Lazy load of API pinout data (T-254), called when the modal opens.
+    // On success writes apiVariants/apiBuilds; on failure or an empty
+    // response marks apiFailed (the modal falls back to the inlined catalog).
+    async loadApiVariants(buildName: string, src: string) {
+        if (!buildName || !src) return;
+
+        const requestId = ++pinoutApiRequestId;
+        pinoutStore.update((state) => ({
+            ...state,
+            apiVariants: null,
+            apiBuilds: [],
+            apiLoaded: false,
+            apiFailed: false
+        }));
+
+        try {
+            const response = await apiService.getPinoutVariants(buildName, src);
+            // Ignore the response if a newer request was started meanwhile
+            // or the device changed (reset bumped the id)
+            if (requestId !== pinoutApiRequestId) return;
+
+            if (response && Object.keys(response.variants ?? {}).length > 0) {
+                pinoutStore.update((state) => ({
+                    ...state,
+                    apiVariants: response.variants,
+                    apiBuilds: response.builds ?? [],
+                    apiLoaded: true,
+                    apiFailed: false
+                }));
+            } else {
+                // Empty response = fallback signal (no catalog data)
+                pinoutStore.update((state) => ({
+                    ...state,
+                    apiVariants: null,
+                    apiBuilds: [],
+                    apiLoaded: false,
+                    apiFailed: true
+                }));
+            }
+        } catch (error) {
+            if (requestId !== pinoutApiRequestId) return;
+            console.error('Failed to load pinout variants:', error);
+            pinoutStore.update((state) => ({
+                ...state,
+                apiVariants: null,
+                apiBuilds: [],
+                apiLoaded: false,
+                apiFailed: true
             }));
         }
     },

@@ -472,6 +472,19 @@ export interface PinoutCatalogFile {
     data: PinoutData; // parsed file content (metadata + variants)
 }
 
+// Response of GET /api/pinouts: filtered variants for one device (buildName),
+// merged from the repository's pinouts catalog (newest firmware version wins).
+// `device` is the buildName; `pioTarget` is resolved from its device.info and
+// used as the key into `variants` (pio_target -> BoardVariant, format 2.0).
+export interface PinoutApiResponse {
+    device: string;
+    source: string;
+    pioTarget: string;
+    variants: PinoutVariant; // pioTarget -> BoardVariant (format 2.0)
+    builds: { buildName: string; pioTarget: string }[]; // builds with a found pinout (selector source)
+    files: { fileName: string; version: string; generated_date?: string }[];
+}
+
 // UI Types for pinout visualization
 export interface PinInfo {
     name: string; // e.g., "LORA_SCK"

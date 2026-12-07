@@ -56,6 +56,7 @@
         "filter_category": "Filtruj według kategorii",
         "all_categories": "Wszystkie kategorie",
         "search_placeholder": "Szukaj po nazwie lub numerze pinu...",
+        "variant_selector": "Wariant",
         "button": "Przycisk",
         "lora": "LoRa",
         "lora_power": "Zasilanie LoRa",

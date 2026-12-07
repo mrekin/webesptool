@@ -1,13 +1,13 @@
 <script lang="ts">
     import { _ as locales } from 'svelte-i18n';
-    import { pinoutStore, deviceDisplayInfo } from '$lib/stores';
+    import { pinoutStore, pinoutActions, deviceDisplayInfo, deviceSelection } from '$lib/stores';
     import {
         mapDeviceToPinout,
         extractPinsFromVariant,
         extractConfigsFromVariant,
         getCategoryColor
     } from '$lib/utils/pinoutUtils';
-    import type { PinInfo, PinCategory, ConfigInfo } from '$lib/types';
+    import type { PinInfo, PinCategory, ConfigInfo, BoardVariant } from '$lib/types';
     import { onMount, onDestroy } from 'svelte';
     import ModalWindowControls from './ModalWindowControls.svelte';
     import ModalShareFallback from './ModalShareFallback.svelte';
@@ -26,8 +26,42 @@
     let currentTab = $state<'pins' | 'configs'>('pins');
     let selectedPin = $state<PinInfo | null>(null);
 
-    // Get board variant data
+    // Selected build in the variant selector (buildName; null = default)
+    let selectedBuild = $state<string | null>(null);
+
+    // API pinout data (T-254): lazy load when the modal opens
+    $effect(() => {
+        if (isOpen && devicePioTarget) {
+            const src = $deviceSelection.source;
+            if (src) {
+                pinoutActions.loadApiVariants(devicePioTarget, src);
+            }
+        }
+    });
+
+    // Builds with a found pinout from the API response (selector source)
+    const apiBuilds = $derived($pinoutStore.apiBuilds);
+
+    // Resolved build for the selector: the explicit choice, else the current
+    // device when it is in the list, else the first build
+    const activeBuild = $derived.by(() => {
+        if (apiBuilds.length === 0) return null;
+        if (selectedBuild) {
+            const found = apiBuilds.find((b) => b.buildName === selectedBuild);
+            if (found) return found;
+        }
+        const current = apiBuilds.find((b) => b.buildName === devicePioTarget);
+        return current ?? apiBuilds[0];
+    });
+
+    // Get board variant data: API variants (selector path) first, otherwise
+    // the inlined catalog fallback (current behavior, one variant)
     const boardVariant = $derived.by(() => {
+        const apiVariants = $pinoutStore.apiVariants;
+        if (apiVariants && activeBuild) {
+            return (apiVariants[activeBuild.pioTarget] ?? null) as BoardVariant | null;
+        }
+
         const catalog = $pinoutStore.data;
         if (!catalog || !devicePioTarget) return null;
 
@@ -192,6 +226,13 @@
             onClose();
         }
     }
+
+    // Reset the selector choice when the device changes (the store also
+    // resets the API data on device change, so a stale choice cannot linger)
+    $effect(() => {
+        devicePioTarget;
+        selectedBuild = null;
+    });
 </script>
 
 {#if isOpen}
@@ -233,6 +274,31 @@
 
                 {#if shareFallbackUrl}
                     <ModalShareFallback url={shareFallbackUrl} />
+                {/if}
+
+                <!-- Variant selector (T-254): shown only when the API found
+                     more than one build with a pinout; label is the buildName
+                     (pio_target is not unique — owner decision). -->
+                {#if apiBuilds.length > 1}
+                    <div class="px-6 pt-4">
+                        <label
+                            for="pinout-variant-select"
+                            class="mb-1 block text-[11px] font-semibold tracking-wide text-gray-400 uppercase"
+                        >
+                            {$locales('pinout.variant_selector')}
+                        </label>
+                        <select
+                            id="pinout-variant-select"
+                            value={activeBuild?.buildName ?? ''}
+                            onchange={(e) =>
+                                (selectedBuild = (e.currentTarget as HTMLSelectElement).value)}
+                            class="w-full rounded-md border border-gray-600 bg-gray-700 px-2 py-1 text-xs text-gray-100 outline-none focus:border-orange-500"
+                        >
+                            {#each apiBuilds as build (build.buildName)}
+                                <option value={build.buildName}>{build.buildName}</option>
+                            {/each}
+                        </select>
+                    </div>
                 {/if}
 
                 <!-- Content -->
