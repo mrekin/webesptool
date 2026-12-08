@@ -1086,6 +1086,12 @@ const initialPinoutState: PinoutState = {
 
 export const pinoutStore = writable<PinoutState>(initialPinoutState);
 
+// Race guard: only the latest loadApiVariants request writes to the store.
+// MUST be declared before the deviceSelection.subscribe below: subscribe
+// invokes the callback immediately, and reading a `let` before its
+// initialization throws a ReferenceError (TDZ) which breaks SSR.
+let pinoutApiRequestId = 0;
+
 // Reset API pinout data when the device changes (T-254): the modal reloads
 // the API data when it opens, so stale data must not linger between devices.
 // Also bumps the request id to invalidate an in-flight loadApiVariants call.
@@ -1104,9 +1110,6 @@ deviceSelection.subscribe(() => {
         return state;
     });
 });
-
-// Race guard: only the latest loadApiVariants request writes to the store
-let pinoutApiRequestId = 0;
 
 // Actions для pinout store
 export const pinoutActions = {

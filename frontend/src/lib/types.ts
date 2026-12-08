@@ -478,8 +478,10 @@ export interface PinoutCatalogFile {
 // used as the key into `variants` (pio_target -> BoardVariant, format 2.0).
 export interface PinoutApiResponse {
     device: string;
-    source: string;
-    pioTarget: string;
+    // `source`/`pioTarget` are null in fallback responses (unresolved repo /
+    // missing device.info); the frontend only reads variants/builds.
+    source: string | null;
+    pioTarget: string | null;
     variants: PinoutVariant; // pioTarget -> BoardVariant (format 2.0)
     builds: { buildName: string; pioTarget: string }[]; // builds with a found pinout (selector source)
     files: { fileName: string; version: string; generated_date?: string }[];

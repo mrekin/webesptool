@@ -84,7 +84,10 @@ async def _read_device_info(request: Request, build_dir: str) -> dict:
             return {}
         async with aiofiles.open(info_path, "r") as f:
             content = await f.read()
-        return json.loads(content) if content else {}
+        data = json.loads(content) if content else {}
+        # device.info must be a JSON object; anything else (array/string/...)
+        # is treated as missing to keep the fallback-200 contract.
+        return data if isinstance(data, dict) else {}
     except Exception as e:
         _get_log(request).warning(f"[API /api/pinouts] failed to read {info_path}: {e}")
         return {}

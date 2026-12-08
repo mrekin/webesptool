@@ -35,7 +35,9 @@ def board_matches_device(variant_key: str, pio_target: str) -> bool:
     if variant_key.lower() == pio_target.lower():
         return True
 
-    # Strategy 3: Partial match (for "t-deck" -> "tdeck")
+    # Strategy 3: Partial match (for "t-deck" -> "tdeck"). Intentional
+    # difference from the frontend (pinoutUtils.ts): empty normalized names
+    # are rejected here, while the frontend would match the first variant.
     normalized_key = variant_key.lower().replace('-', '').replace('_', '')
     normalized_device = pio_target.lower().replace('-', '').replace('_', '')
     if normalized_key and normalized_device:
